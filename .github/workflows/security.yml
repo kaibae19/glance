@@ -1,0 +1,75 @@
+# Security checks: the same ones docs/security-scans.md describes, run on every push to main, on pull requests,
+# and weekly (so a new advisory for a bundled library shows up even when nothing changed here).
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 14 * * 1"   # Mondays 14:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundled-libraries:
+    name: Bundled Python libraries (pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: List the PyPI packages the Flatpak manifest bundles
+        run: |
+          python3 - <<'PY' > bundled.txt
+          import json, re
+          seen = set()
+          def walk(x):
+              if isinstance(x, dict):
+                  url = x.get("url", "")
+                  m = re.search(r"files\.pythonhosted\.org/.*/([A-Za-z0-9_.]+?)-(\d[^-/]*?)(?:-py|-cp|\.tar|\.zip)", url)
+                  if m:
+                      seen.add(f"{m.group(1).lower().replace('_', '-')}=={m.group(2)}")
+                  for v in x.values():
+                      walk(v)
+              elif isinstance(x, list):
+                  for v in x:
+                      walk(v)
+          walk(json.load(open("io.github.kaibae19.Glance.json")))
+          print("\n".join(sorted(seen)))
+          PY
+          cat bundled.txt
+          test -s bundled.txt
+      - run: pip install pip-audit
+      - run: pip-audit -r bundled.txt --no-deps --disable-pip
+
+  code:
+    name: Glance's own code (bandit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - run: pip install bandit
+      - run: bandit -r src -ll   # fail on medium or high; the two low findings are assert statements
+
+  secrets:
+    name: Secrets in history (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:latest git /repo --redact --exit-code 1
+
+  manifest:
+    name: Flathub manifest lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # writable mount: the linter writes a .flatpak-builder cache next to the manifest
+      - run: docker run --rm -v "$PWD:/src" -w /src ghcr.io/flathub-infra/flatpak-builder-lint:latest manifest io.github.kaibae19.Glance.json
