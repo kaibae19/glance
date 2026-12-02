@@ -18,8 +18,8 @@ jobs:
     name: Bundled Python libraries (pip-audit)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.x"
       - name: List the PyPI packages the Flatpak manifest bundles
@@ -50,8 +50,8 @@ jobs:
     name: Glance's own code (bandit)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.x"
       - run: pip install bandit
@@ -61,7 +61,7 @@ jobs:
     name: Secrets in history (gitleaks)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - run: docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:latest git /repo --redact --exit-code 1
@@ -70,6 +70,6 @@ jobs:
     name: Flathub manifest lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # writable mount: the linter writes a .flatpak-builder cache next to the manifest
       - run: docker run --rm -v "$PWD:/src" -w /src ghcr.io/flathub-infra/flatpak-builder-lint:latest manifest io.github.kaibae19.Glance.json
