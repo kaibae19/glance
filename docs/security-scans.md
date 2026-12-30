@@ -24,7 +24,7 @@ APP=~/.local/share/flatpak/app/io.github.kaibae19.Glance/current/active/files
 
 # Bundled Python libraries against the PyPI advisory database
 docker run --rm python:3.14-slim sh -c 'pip install -q pip-audit;
-  printf "pillow==13.0.0\npypdf==6.21.4\n" > r.txt; pip-audit -r r.txt --no-deps --disable-pip'
+  printf "pillow==13.0.0\npypdf==7.4.2\n" > r.txt; pip-audit -r r.txt --no-deps --disable-pip'
 
 # The installed Flatpak, including the C libraries inside the Pillow wheel
 docker run --rm -v $APP:/app:ro anchore/grype:latest dir:/app
@@ -74,3 +74,15 @@ Tools: pip-audit 2.10.1, grype 0.121.0, bandit 1.9.4, gitleaks (latest image), f
 | Secrets in history (gitleaks) | none in 55 commits |
 | Manifest lint | passes |
 
+### 2026-12-30: pypdf 6.21.4 → 7.4.2, one Pillow exception
+
+The weekly run on 2026-12-28 failed on two new advisories. Neither affects 1.0.2 in use: it has no PDF support, and
+Glance doesn't use the part of Pillow concerned.
+
+| Advisory | What it is | What we did |
+|---|---|---|
+| CVE-2026-150312, pypdf before 7.2.0 (`main` only) | a crafted PDF can exhaust memory | updated to 7.4.2, which also has the later memory limits |
+| CVE-2026-137940, Pillow up to 13.0.0 | a crash when ImageMath divides by -1 | no fixed release yet. Glance never uses ImageMath, so the workflow skips this one advisory, and fails if `src/` starts using ImageMath. The exception goes when a fixed Pillow is out. |
+
+Tested with exactly these versions (Pillow 13.0.0, pypdf 7.4.2): the unit tests, the UI smoke test including PDF open,
+rotate, reorder, insert, delete, undo and save, and 25 PDFs from a Linux system opened, rotated, reordered and saved.

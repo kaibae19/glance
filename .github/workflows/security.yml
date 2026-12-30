@@ -44,7 +44,11 @@ jobs:
           cat bundled.txt
           test -s bundled.txt
       - run: pip install pip-audit
-      - run: pip-audit -r bundled.txt --no-deps --disable-pip
+      # CVE-2026-137940 (Pillow ≤ 13.0.0): dividing by -1 in ImageMath can crash. Glance never uses ImageMath, and there
+      # is no fixed release yet. Remove the exception, and update Pillow, once there is one.
+      - run: pip-audit -r bundled.txt --no-deps --disable-pip --ignore-vuln CVE-2026-137940
+      - name: The exception above only holds while Glance doesn't use ImageMath
+        run: "! grep -rn ImageMath src"
 
   code:
     name: Glance's own code (bandit)
