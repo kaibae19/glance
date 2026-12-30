@@ -10,6 +10,8 @@ full paint program.
 
 - **View** images at the size of the window, or at 100% when they fit. Zoom with Ctrl+scroll or pinch, and step through the
   other images in the folder with ← and →. Transparent areas show on a checkerboard.
+- **Play animations**: GIF, WebP and animated PNG, at their own speed. Pause with Space, step a frame at a time, or drag
+  the slider. With GNOME's Reduced Motion on, they open paused.
 - **Adjust Size**: pixels, percent or print units, keep the proportions, change the resolution, choose the resampling,
   and see the resulting file size before you commit.
 - **Crop** to a selection, freely or at a fixed ratio (1:1, 4:3, 16:9 or the original).
@@ -38,6 +40,7 @@ Preview's shortcuts, with ⌘ as Ctrl:
 | Adjust Size | Ctrl+Alt+I |
 | Markup toolbar | Ctrl+Shift+A |
 | Info | Ctrl+I |
+| Play or pause / previous / next frame | Space / , / . (Glance's own) |
 | All shortcuts | Ctrl+? |
 
 Mouse: drag to select (Shift for a square), drag the handles to adjust; scroll or middle-drag to pan.
@@ -89,8 +92,8 @@ Then:
 
 ## Development
 
-The pixel and page logic (`document`, `ops`, `imageio`, `sizing`, `selection`, `markup`, `pdfdoc`) is plain Python
-with pytest coverage that runs headless. The UI can be checked without a desktop session too:
+The pixel and page logic (`document`, `ops`, `imageio`, `sizing`, `selection`, `markup`, `pdfdoc`, `animation`) is plain
+Python with pytest coverage that runs headless. The UI can be checked without a desktop session too:
 
     scripts/headless-shot out.png image.png   # screenshot in a throwaway headless GNOME Shell
     scripts/ui-smoke [dir]                    # drive the real window through each feature; screenshots in dir
@@ -102,8 +105,8 @@ Contributions are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md). Security re
 ## Status
 
 1.0 covers images; PDF support is new (viewing and page operations). Not there yet: finding and selecting text in
-PDFs, PDF annotations and signatures, password-protected PDFs, saving animated images, and Preview's fill colours and
-extra shapes.
+PDFs, PDF annotations and signatures, password-protected PDFs, editing or saving animations (edits apply to the first
+frame), and Preview's fill colours and extra shapes.
 
 ## License
 

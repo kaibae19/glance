@@ -223,6 +223,65 @@ template $GlanceWindow: Adw.ApplicationWindow {
         }
       }
 
+      [bottom]
+      Box animation_bar {
+        visible: false;
+        spacing: 6;
+        margin-start: 6;
+        margin-end: 12;
+        margin-top: 6;
+        margin-bottom: 6;
+
+        Box {
+          styles [
+            "linked",
+          ]
+
+          Button {
+            focus-on-click: false;
+            icon-name: "media-skip-backward-symbolic";
+            tooltip-text: _("Previous Frame");
+            action-name: "win.frame-previous";
+          }
+
+          Button play_button {
+            focus-on-click: false;
+            icon-name: "media-playback-start-symbolic";
+            tooltip-text: _("Play");
+            action-name: "win.play-pause";
+          }
+
+          Button {
+            focus-on-click: false;
+            icon-name: "media-skip-forward-symbolic";
+            tooltip-text: _("Next Frame");
+            action-name: "win.frame-next";
+          }
+        }
+
+        Scale frame_scale {
+          focus-on-click: false;
+          hexpand: true;
+          draw-value: false;
+          round-digits: 0;
+          tooltip-text: _("Frame");
+
+          adjustment: Adjustment {
+            step-increment: 1;
+            page-increment: 10;
+          };
+        }
+
+        Label frame_label {
+          xalign: 1;
+
+          styles [
+            "numeric",
+            "dim-label",
+          ]
+        }
+      }
+
       content: Stack stack {
         StackPage {
           name: "empty";

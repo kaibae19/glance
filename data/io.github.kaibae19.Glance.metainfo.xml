@@ -12,6 +12,7 @@
       It is for quick jobs, not for painting or retouching.
     </p>
     <ul>
+      <li>Play animated GIF, WebP and PNG images, step through frames, and pause</li>
       <li>Adjust Size with pixels, percent or print units, resolution and a choice of resampling</li>
       <li>Crop to a selection, freely or at a fixed ratio</li>
       <li>Rotate and flip without losing quality until you save</li>

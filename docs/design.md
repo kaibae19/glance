@@ -113,8 +113,11 @@ flips lossless until Save.
   privacy).
 - **Formats:** Pillow covers PNG, JPEG, WebP, GIF, TIFF, BMP, ICO. HEIC needs `pillow-heif`; AVIF depends on
   the Pillow build. Show only formats the running Pillow can actually write (`Image.SAVE`).
-- **Animated GIF/WebP:** v1 shows frame 1 and refuses to save over an animated file (warn instead of silently
-  flattening it).
+- **Animated GIF/WebP/APNG:** played since 1.1 (`animation.py`): a thread decodes up to 8 frames (64 MB) ahead, and an
+  animation that fits in 128 MB stays decoded, so looping and stepping back cost nothing. Timing follows browsers:
+  frames marked ≤ 10 ms show for 100 ms, and a GIF without a loop block plays once. The document is still frame 1:
+  editing or markup stops playback there, export writes that frame, and saving over an animated file is refused.
+  Step 2 is applying the ops to every frame and saving the animation back.
 - **Large images:** decode off the main thread (`GLib` thread + `idle_add`) so the window never freezes.
 - **Glycin** (GNOME's sandboxed loader that Loupe uses) is worth a look later for safe decoding of untrusted
   files and extra formats, but Pillow as the single decoder keeps display and export identical in v1.
@@ -275,4 +278,5 @@ GNOME Shell and leaves screenshots; `scripts/headless-shot out.png <file>`. Flat
 1. PDF step 2: find and text selection (Poppler `find_text`, `get_text_layout`).
 2. PDF step 3: markup on pages, saved as real PDF annotations (Preview does), not flattened.
 3. PDF step 4: signatures, then forms.
-4. Tag `v1.1.0` once PDF has been tried on real files; update metainfo releases.
+4. Animation step 2: edit every frame and save as an animation; export the current frame as a still.
+5. Tag `v1.1.0` once PDF has been tried on real files; update metainfo releases.

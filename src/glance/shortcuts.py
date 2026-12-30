@@ -36,6 +36,9 @@ WINDOW = {
     "win.select-all": ["<Control>a"],
     "win.previous": ["Left"],
     "win.next": ["Right"],
+    "win.play-pause": ["space"],
+    "win.frame-previous": ["comma"],
+    "win.frame-next": ["period"],
 }
 
 
@@ -49,6 +52,8 @@ SECTIONS = [
     ("View", [("win.zoom-in", "Zoom In"), ("win.zoom-out", "Zoom Out"), ("win.zoom-actual", "Actual Size"),
               ("win.zoom-fit", "Zoom to Fit"), ("win.fullscreen", "Full Screen"), ("win.info", "Info"),
               ("win.previous", "Previous Image in Folder"), ("win.next", "Next Image in Folder")]),
+    ("Animation", [("win.play-pause", "Play or Pause"), ("win.frame-previous", "Previous Frame"),
+                   ("win.frame-next", "Next Frame")]),
     ("Markup", [("win.markup", "Show Markup Toolbar"), ("Delete", "Delete Selected Shape"),
                 ("Escape", "Deselect"), ("Return", "Crop to Selection (image focused)")]),
     ("General", [("win.shortcuts", "Keyboard Shortcuts")]),

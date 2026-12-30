@@ -7,7 +7,8 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 from . import imageio, markup, pdfdoc, settings, shortcuts
 from .adjust_size import AdjustSizeDialog
 from .export import ExportDialog
-from .canvas import Canvas  # noqa: F401  registers GlanceCanvas for the template
+from .animation import Player
+from .canvas import texture_from_image  # importing canvas also registers GlanceCanvas for the template
 from .document import AnimatedImageError, Document
 from .ops import Crop, Flip, Rotate
 from .pdfview import PAGE_GAP, THUMB_WIDTH, PdfView
@@ -25,6 +26,7 @@ DOC_ACTIONS = ["save", "save-as", "export", "markup", "markup-tool", "markup-col
 IMAGE_ONLY = ["export", "markup", "markup-tool", "markup-color", "markup-weight", "adjust-size", "crop",
               "flip-horizontal", "flip-vertical"]
 PDF_ONLY = ["insert-pages", "delete-pages"]
+ANIMATION_ACTIONS = ["play-pause", "frame-previous", "frame-next"]
 
 
 @Gtk.Template(resource_path="/io/github/kaibae19/Glance/window.ui")
@@ -45,11 +47,18 @@ class GlanceWindow(Adw.ApplicationWindow):
     font_button = Gtk.Template.Child()
     size_spin = Gtk.Template.Child()
     weight_button = Gtk.Template.Child()
+    animation_bar = Gtk.Template.Child()
+    play_button = Gtk.Template.Child()
+    frame_scale = Gtk.Template.Child()
+    frame_label = Gtk.Template.Child()
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.document = None  # an image Document, or None
         self.pdf = None  # a pdfdoc.PdfDocument, or None (one of the two is open at a time)
+        self.player = None  # an animation.Player while an animated image is open
+        self._syncing_player = False
+        self._first_frame_hint_shown = False
         self.pdf_view = PdfView()
         self.stack.add_named(self.pdf_view, "pdf")
         self.pdf_view.connect("zoom-changed", lambda *_: self._update_title())
@@ -79,6 +88,8 @@ class GlanceWindow(Adw.ApplicationWindow):
         self.canvas.connect("shapes-changed", self._on_shapes_changed)
         self.canvas.connect("text-requested", self._on_text_requested)
         self._build_swatches()
+        self.frame_scale.connect("value-changed", self._on_scrub)
+        self.connect("notify::suspended", lambda *_: self.player and self.player.hold(self.is_suspended()))
         self.connect("close-request", self._on_close_request)
         self._update_state()
 
@@ -108,6 +119,9 @@ class GlanceWindow(Adw.ApplicationWindow):
             "flip-vertical": lambda: self._apply(Flip(horizontal=False)),
             "previous": lambda: self.pdf_view.step(-1) if self.pdf else self._step(-1),
             "next": lambda: self.pdf_view.step(1) if self.pdf else self._step(1),
+            "play-pause": lambda: self.player and self.player.toggle(),
+            "frame-previous": lambda: self.player and self.player.step(-1),
+            "frame-next": lambda: self.player and self.player.step(1),
             "fullscreen": lambda: self.unfullscreen() if self.is_fullscreen() else self.fullscreen(),
             "info": self.info_button.popup,
             "shortcuts": lambda: shortcuts.show_dialog(self),
@@ -144,6 +158,9 @@ class GlanceWindow(Adw.ApplicationWindow):
         on = value.get_boolean()
         self.markup_bar.set_visible(on)
         self.canvas.markup_enabled = on
+        if on:
+            self._stop_animation()
+        self._update_animation_state()
         if not on:
             self.canvas.select_shape(None)
         self.canvas.queue_draw()
@@ -300,10 +317,12 @@ class GlanceWindow(Adw.ApplicationWindow):
         self._enable("previous", index is not None and index > 0)
         self._enable("next", index is not None and index < len(self._siblings) - 1)
         self.info_button.set_sensitive(doc is not None)
+        self._update_animation_state()
         self._update_title()
 
     def _update_pdf_state(self):
         pdf = self.pdf
+        self._update_animation_state()
         for name in DOC_ACTIONS:
             self._enable(name, name not in IMAGE_ONLY)
         self._enable("save", pdf.dirty)
@@ -426,8 +445,11 @@ class GlanceWindow(Adw.ApplicationWindow):
             self._present_now()
             return False
         self._overwrite_ok = False
+        self._close_player()
+        bar_change = self._show_animation_bar(bool(getattr(doc.info, "playable", False))
+                                              if isinstance(doc, Document) else False)
         if isinstance(doc, pdfdoc.PdfDocument):
-            self._show_pdf(doc)
+            self._show_pdf(doc, bar_change)
             return False
         self.pdf = None
         self.document = doc
@@ -439,14 +461,16 @@ class GlanceWindow(Adw.ApplicationWindow):
         self._sync_bar()
         self.stack.set_visible_child_name("image")
         self.canvas.grab_focus()
+        if doc.info.playable:
+            self._start_player(doc)
         self._fill_info()
         self._update_state()
         if self._fit_on_load:
-            self._fit_window_to(doc.size)
+            self._fit_window_to(doc.size, extra_h=bar_change)
         self._present_now()
         return False
 
-    def _show_pdf(self, pdf):
+    def _show_pdf(self, pdf, bar_change=0):
         self.document = None
         self.pdf = pdf
         self._siblings = []
@@ -462,13 +486,14 @@ class GlanceWindow(Adw.ApplicationWindow):
             pw, ph = pdf.page_size(0)
             # 100% = one point per logical px, as Preview's Actual Size; the sidebar sits beside the page.
             self._fit_window_to((pw + 2 * PAGE_GAP + 16, ph + 2 * PAGE_GAP), scale=1.0,
-                                extra_w=THUMB_WIDTH + 49)
+                                extra_w=THUMB_WIDTH + 49, extra_h=bar_change)
             self.pdf_view.zoom_fit()
         self._present_now()
 
-    def _fit_window_to(self, size, scale=None, extra_w=0):
+    def _fit_window_to(self, size, scale=None, extra_w=0, extra_h=0):
         """Resize the window so the image shows at 100%, or as large as fits on the monitor. size is in image px
-        (device px at 100%) unless scale says otherwise; extra_w is fixed width beside it (the PDF sidebar)."""
+        (device px at 100%) unless scale says otherwise; extra_w is fixed width beside it (the PDF sidebar);
+        extra_h is a change in height around it that hasn't been laid out yet (the animation bar)."""
         if self.is_maximized() or self.is_fullscreen():
             return
         display, surface = self.get_display(), self.get_surface() if self.get_mapped() else None
@@ -481,6 +506,8 @@ class GlanceWindow(Adw.ApplicationWindow):
         if scale is None:
             scale = surface.get_scale() if surface else monitor.get_scale()
         chrome_w, chrome_h = self._chrome()
+        if self.get_mapped():
+            chrome_h += extra_h
         if not self.get_mapped() or self.stack.get_visible_child_name() != "pdf":
             chrome_w += extra_w  # when mapped in PDF mode the sidebar is already outside the measured page area
         room_w = area.width * FIT_SCREEN_W - chrome_w
@@ -498,6 +525,8 @@ class GlanceWindow(Adw.ApplicationWindow):
         h = self.header_bar.measure(Gtk.Orientation.VERTICAL, -1)[1]
         if self.markup_bar.get_visible():
             h += self.markup_bar.measure(Gtk.Orientation.VERTICAL, -1)[1] + self.markup_bar.get_margin_bottom()
+        if self.animation_bar.get_visible():
+            h += self.animation_bar.measure(Gtk.Orientation.VERTICAL, -1)[1]
         return 0, h
 
     def _sibling_index(self):
@@ -514,6 +543,71 @@ class GlanceWindow(Adw.ApplicationWindow):
             self._confirm_discard(lambda: self._load(self._siblings[target]))
         else:
             self.error_bell()
+
+    # --- animation ----------------------------------------------------------------------------
+    # The document is always the first frame. Until edits can cover every frame, editing or marking up stops
+    # the animation there; undoing the edits makes it playable again.
+
+    @property
+    def _can_animate(self):
+        return bool(self.player and not self.document.ops and not self.canvas.markup_enabled)
+
+    def _show_animation_bar(self, visible):
+        """Show or hide the bar; returns the change in the height around the image."""
+        if visible == self.animation_bar.get_visible():
+            return 0
+        self.animation_bar.set_visible(True)  # a hidden widget measures as 0
+        height = self.animation_bar.measure(Gtk.Orientation.VERTICAL, -1)[1]
+        self.animation_bar.set_visible(visible)
+        return height if visible else -height
+
+    def _start_player(self, doc):
+        self._first_frame_hint_shown = False
+        self.player = Player(doc.path, doc.info.n_frames, texture_from_image, self._on_frame, self._sync_player)
+        self.player.hold(self.is_suspended())
+        # GNOME's Reduced Motion setting: open paused, and leave starting it to the user.
+        if self._can_animate and self.get_settings().get_property("gtk-enable-animations"):
+            self.player.play()
+        self._sync_player()
+
+    def _close_player(self):
+        if self.player:
+            self.player.close()
+            self.player = None
+
+    def _on_frame(self, texture):
+        if self._can_animate:
+            self.canvas.show_frame(texture)
+
+    def _on_scrub(self, scale):
+        if self.player and not self._syncing_player:
+            self.player.pause()
+            self.player.seek(round(scale.get_value()))
+
+    def _sync_player(self):
+        player = self.player
+        if not player:
+            return
+        self._syncing_player = True
+        self.frame_scale.set_range(0, max(1, player.count - 1))
+        self.frame_scale.set_value(player.index)
+        self._syncing_player = False
+        self.frame_label.set_width_chars(2 * len(str(player.count)) + 3)
+        self.frame_label.set_label(f"{player.index + 1} / {player.count}")
+        self.play_button.set_icon_name(f"media-playback-{'pause' if player.playing else 'start'}-symbolic")
+        self.play_button.set_tooltip_text("Pause" if player.playing else "Play")
+
+    def _update_animation_state(self):
+        can = self._can_animate
+        for name in ANIMATION_ACTIONS:
+            self._enable(name, can)
+        self.frame_scale.set_sensitive(can)
+
+    def _stop_animation(self):
+        """Back to the first frame, for editing."""
+        if self.player:
+            self.player.rewind()
+            self.canvas.show(self.document.base_image, self.canvas.shapes)
 
     # --- editing ------------------------------------------------------------------------------
 
@@ -598,6 +692,11 @@ class GlanceWindow(Adw.ApplicationWindow):
             AdjustSizeDialog(self.document, self._apply).present(self)
 
     def _on_document_changed(self, doc):
+        if self.player and doc.ops:
+            self.player.rewind()
+            if not self._first_frame_hint_shown:
+                self._first_frame_hint_shown = True
+                self.toast("Edits apply to the first frame only; export it to keep them")
         layer = doc.open_markup
         self.canvas.show(doc.base_image, layer.shapes if layer else ())
         self._fill_info()
@@ -805,6 +904,7 @@ class GlanceWindow(Adw.ApplicationWindow):
 
     def _on_close_request(self, _window):
         if self._closing or not (self._doc and self._doc.dirty):
+            self._close_player()
             self._save_window_state()
             return False
 

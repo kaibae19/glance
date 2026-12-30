@@ -151,6 +151,13 @@ class Canvas(Gtk.Widget):
         self.queue_draw()
         self.emit("zoom-changed")
 
+    def show_frame(self, texture):
+        """Swap in a frame of the animation (same size as the image), keeping the view and the selection."""
+        self._image = None  # show() must put the document's own image back
+        self._texture = texture
+        self._has_alpha = texture.get_format() == Gdk.MemoryFormat.R8G8B8A8
+        self.queue_draw()
+
     def show(self, img, shapes=()):
         """Show img with the markup shapes over it, keeping the view (after an edit or undo)."""
         if img is not self._image:

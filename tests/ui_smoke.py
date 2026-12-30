@@ -2,7 +2,8 @@
 """Drive the installed app: v0.3 acceptance (open a 1024² icon, Adjust Size to 400 by typing, Enter, Save,
 Replace) and v0.4 crop (drag, crop, undo, 1:1 ratio, click to clear, select all) and v0.5 export (sheet rows per
 format, JPEG flattened onto white with EXIF stripped, document untouched) and v0.6 markup (draw, move, recolour, delete,
-undo, save flattened, text formatting) and v1.0 (GSettings, shortcuts and About dialogs, window size). Not collected by pytest; run with scripts/ui-smoke (needs a display).
+undo, save flattened, text formatting) and animation (plays, slider, edits stop it, save refused, reduced
+motion) and v1.0 (GSettings, shortcuts and About dialogs, window size). Not collected by pytest; run with scripts/ui-smoke (needs a display).
 
 Usage: ui_smoke.py PKGDATADIR WORKDIR
 """
@@ -19,7 +20,7 @@ import gi  # noqa: E402
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib, Graphene, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, Graphene, Gtk  # noqa: E402
 from PIL import Image  # noqa: E402
 
 Gio.Resource.load(os.path.join(pkgdatadir, "glance.gresource"))._register()
@@ -38,6 +39,10 @@ report = os.path.join(workdir, "report.pdf")
 appendix = os.path.join(workdir, "appendix.pdf")
 shot = os.path.join(workdir, "shot.png")
 Image.new("RGB", (800, 500), "white").save(shot)
+anim = os.path.join(workdir, "anim.gif")
+ANIM_COLORS = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0)]
+_frames = [Image.new("RGB", (600, 400), c) for c in ANIM_COLORS]
+_frames[0].save(anim, save_all=True, append_images=_frames[1:], duration=150, loop=0)
 logo = os.path.join(workdir, "logo.png")
 _img = Image.new("RGBA", (300, 200), (0, 0, 0, 0))
 _img.paste((40, 90, 200, 255), (50, 50, 250, 150))
@@ -361,6 +366,92 @@ def markup_save(win):
           and text_px[0] < 100 and not doc.dirty and doc.open_markup is not None)
     step(f"after save: still editable {doc.open_markup is not None}, dirty {doc.dirty}")
     result["ok"] = result["ok"] and ok and result.pop("markup_ok")
+    win.activate_action("win.markup", None)  # off again, or the animation would open stopped
+    animation_start(win)
+
+
+# --- 1.1 animation -----------------------------------------------------------------------------
+
+def shown_color(win):
+    """The top left pixel of what the canvas shows (R, G, B)."""
+    down = Gdk.TextureDownloader.new(win.canvas._texture)
+    down.set_format(Gdk.MemoryFormat.R8G8B8A8)
+    data, _stride = down.download_bytes()
+    return tuple(data.get_data()[:3])
+
+
+def animation_start(win):
+    Gtk.Settings.get_default().set_property("gtk-enable-animations", True)
+    result["seen"] = set()
+    win.open_file(Gio.File.new_for_path(anim))
+    wait(lambda: win.player is not None, lambda: animation_playing(win))
+
+
+def animation_playing(win):
+    step(f"animated GIF open: playing {win.player.playing}, bar {win.animation_bar.get_visible()}")
+    step(f"shapes left over from the marked-up image: {len(win.canvas.shapes)}")
+    result["anim_ok"] = win.player.playing and win.animation_bar.get_visible() and not win.canvas.shapes
+
+    def all_seen():
+        result["seen"].add(shown_color(win))
+        return len(result["seen"]) >= 4
+
+    wait(all_seen, lambda: animation_step(win))
+
+
+def animation_step(win):
+    step(f"colours seen while playing: {len(result.pop('seen'))}; zoom {win.canvas.zoom:.2f}, "
+         f"canvas {win.canvas.get_width()}×{win.canvas.get_height()}")
+    ok = abs(win.canvas.zoom - 1) < 0.02  # the window made room for the bar
+    shoot(win, "animation.png")
+    win.activate_action("win.play-pause", None)
+    ok = ok and not win.player.playing
+    win.frame_scale.set_value(2)  # what dragging the slider does
+    result["anim_ok"] = result["anim_ok"] and ok
+    wait(lambda: win.player.index == 2 and shown_color(win) == ANIM_COLORS[2], lambda: animation_edit(win))
+
+
+def animation_edit(win):
+    step(f"slider to 3 -> label {win.frame_label.get_label()!r}, colour {shown_color(win)}")
+    ok = win.frame_label.get_label() == "3 / 4"
+    win.activate_action("win.rotate-right", None)
+    step(f"rotate -> {win.document.size}, colour {shown_color(win)}, play enabled "
+         f"{win.lookup_action('play-pause').get_enabled()}")
+    ok = (ok and win.document.size == (400, 600) and shown_color(win) == ANIM_COLORS[0]
+          and not win.lookup_action("play-pause").get_enabled())
+    with open(anim, "rb") as f:
+        before = f.read()
+    win._overwrite_ok = True
+    win.on_save()
+    win._overwrite_ok = False
+    with open(anim, "rb") as f:
+        ok = ok and f.read() == before and win.document.dirty
+    win.activate_action("win.undo", None)
+    win.activate_action("win.play-pause", None)
+    step(f"save refused; undo, play -> playing {win.player.playing}")
+    ok = ok and win.player.playing
+    win.activate_action("win.markup", None)
+    step(f"markup on -> playing {win.player.playing}, colour {shown_color(win)}")
+    ok = ok and not win.player.playing and shown_color(win) == ANIM_COLORS[0]
+    win.activate_action("win.markup", None)
+    result["ok"] = result["ok"] and ok and result.pop("anim_ok")
+    Gtk.Settings.get_default().set_property("gtk-enable-animations", False)
+    old = win.document
+    win.open_file(Gio.File.new_for_path(anim))
+    wait(lambda: win.document is not old and win.player, lambda: animation_reduced(win))
+
+
+def animation_reduced(win):
+    step(f"reduced motion -> opens with playing {win.player.playing}")
+    result["ok"] = result["ok"] and not win.player.playing
+    Gtk.Settings.get_default().set_property("gtk-enable-animations", True)
+    win.open_file(Gio.File.new_for_path(shot))
+    wait(lambda: win.document and win.document.path == shot, lambda: animation_gone(win))
+
+
+def animation_gone(win):
+    step(f"still image -> bar {win.animation_bar.get_visible()}, player {win.player}")
+    result["ok"] = result["ok"] and not win.animation_bar.get_visible() and win.player is None
     v1_start(win)
 
 

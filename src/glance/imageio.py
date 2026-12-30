@@ -42,6 +42,7 @@ EXPORT_FORMATS = [
                  note="256 colours; transparency is on or off per pixel"),
     ExportFormat("BMP", "BMP", ".bmp", lossy=False, alpha=False),
 ]
+ANIMATION_FORMATS = {"GIF", "WEBP", "PNG", "AVIF"}
 _CODEC = {"WEBP": "webp", "AVIF": "avif", "JPEG": "jpg"}
 
 
@@ -73,7 +74,12 @@ class ImageInfo:
 
     @property
     def animated(self):
+        """More than one frame: an animation, or the pages of a TIFF. Saving would lose all but the first."""
         return self.n_frames > 1
+
+    @property
+    def playable(self):
+        return self.animated and self.format in ANIMATION_FORMATS
 
 
 def readable_extensions():
@@ -143,7 +149,7 @@ def describe(path, img, info, dpi=None):
     rows.append(("Format", f"{info.format or 'unknown'} ({info.mode})"))
     rows.append(("File size", format_size(info.file_size)))
     if info.animated:
-        rows.append(("Frames", f"{info.n_frames} (showing the first)"))
+        rows.append(("Frames", str(info.n_frames) if info.playable else f"{info.n_frames} (showing the first)"))
     if dpi:
         rows.append(("Resolution", f"{round(dpi[0])} × {round(dpi[1])} dpi"))
     if info.icc_profile:
