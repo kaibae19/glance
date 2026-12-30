@@ -143,8 +143,9 @@ class Canvas(Gtk.Widget):
         self._image = img
         self._texture = texture_from_image(img)
         self._has_alpha = img.mode == "RGBA"
-        if reset:
+        if reset:  # another document: its markup, if any, comes with show()
             self._fit = True
+            self.shapes, self._live = (), None
         self._center = (img.width / 2, img.height / 2)
         self.set_selection(None)
         self.queue_draw()
